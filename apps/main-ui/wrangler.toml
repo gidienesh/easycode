@@ -15,6 +15,11 @@ service = "easycode-main-ui"
 binding = "NEXT_INC_CACHE_R2_BUCKET"
 bucket_name = "easycode-cache"
 
+[[d1_databases]]
+binding = "DB"
+database_name = "easycode-crm-db"
+database_id = "easycode-crm-db"
+
 [vars]
 NODE_ENV = "production"
 NEXTJS_ENV = "production"

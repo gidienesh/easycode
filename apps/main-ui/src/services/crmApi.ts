@@ -214,6 +214,30 @@ class CrmApiService {
     const accounts = await this.getAccounts();
     return accounts.find(account => account.id === accountId);
   }
+
+  // Leads Methods
+  async getLeads(filters?: {
+    tenantId?: string;
+    referredByEmployeeId?: string;
+    isReferred?: string;
+    leadSource?: string;
+    status?: string;
+  }): Promise<any[]> {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value) params.append(key, value);
+      });
+    }
+    return this.request<any[]>(`/leads?${params.toString()}`);
+  }
+
+  async createLead(data: any): Promise<any> {
+    return this.request<any>('/leads', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
 }
 
 export const crmApiService = new CrmApiService();

@@ -23,6 +23,10 @@ cd ../../packages/ui-library
 pnpm build
 cd ../../apps/main-ui
 
+# Apply D1 migrations
+echo "🗄️ Applying database migrations..."
+npx wrangler d1 migrations apply easycode-crm-db --remote
+
 # Deploy to Cloudflare Workers
 echo "🌐 Deploying to Cloudflare Workers..."
 pnpm run deploy

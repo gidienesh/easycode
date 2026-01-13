@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
-import { Group, Grid, Card, Text, Badge, Stack, ActionIcon, Tooltip, Button, Modal, TextInput, NumberInput, Select, Menu } from '@mantine/core';
+import React, { useState, useEffect } from 'react';
+import { Group, Grid, Card, Text, Badge, Stack, ActionIcon, Tooltip, Button, Modal, TextInput, NumberInput, Select, Menu, Loader } from '@mantine/core';
 import { DataTable } from 'mantine-datatable';
 import { IconTable, IconLayoutGrid, IconUser, IconNotes, IconCurrencyDollar, IconUserCheck, IconDots, IconEdit, IconTrash, IconNote } from '@tabler/icons-react';
-import { leads } from '../../src/utils/crmMockData.fromProjects';
+import crmApiService from '../../src/services/crmApi';
 
 const owners = ['Mary Wambui', 'Peter Otieno', 'Grace Njeri', 'John Kamau'];
 
 export default function CRMLeadsPage() {
   const [view, setView] = useState<'table' | 'grid'>('table');
-  const [leadsState, setLeadsState] = useState(leads);
+  const [leadsState, setLeadsState] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedRecords, setSelectedRecords] = useState<any[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
@@ -19,6 +20,45 @@ export default function CRMLeadsPage() {
   const [noteModal, setNoteModal] = useState<{ open: boolean; row: any | null }>({ open: false, row: null });
   const [deleteModal, setDeleteModal] = useState<{ open: boolean; row: any | null }>({ open: false, row: null });
   const [noteText, setNoteText] = useState('');
+
+  useEffect(() => {
+    fetchLeads();
+  }, []);
+
+  const fetchLeads = async () => {
+    try {
+      setLoading(true);
+      const data = await crmApiService.getLeads({ tenantId: 'default' }); // Assuming default tenant for now
+      // Map API response to UI model if needed
+      // API returns snake_case or camelCase matching DB/Model?
+      // Our D1 schema uses snake_case, but crmApiService might return what the API returns.
+      // If the API is backed by D1 directly or a worker that returns what's in DB.
+      // The current UI expects: name, email, company, product, budget, leadSource, stage, owner, status, assignedEngineer, createdAt
+      // Our D1 schema: first_name, last_name, email, phone, company_name, status, lead_source, assigned_to_user_id, value, expected_close_date...
+      // We need to map it.
+      const mapped = data.map((l: any) => ({
+        id: l.id,
+        name: `${l.first_name || ''} ${l.last_name}`,
+        email: l.email,
+        company: l.company_name,
+        product: 'N/A', // Not in D1 schema yet
+        budget: l.value,
+        leadSource: l.lead_source,
+        stage: 'Prospecting', // Not in D1 schema yet, defaulting
+        owner: l.assigned_to_user_id || 'Unassigned',
+        status: l.status,
+        assignedEngineer: 'Unassigned', // Not in D1 schema
+        createdAt: l.created_at ? new Date(l.created_at).toISOString() : new Date().toISOString(),
+        phone: l.phone
+      }));
+      setLeadsState(mapped);
+    } catch (error) {
+      console.error('Failed to fetch leads:', error);
+      // Fallback to empty or show error
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const columns = [
     { accessor: 'name', title: 'Name', sortable: true, filter: 'text' },
@@ -66,20 +106,62 @@ export default function CRMLeadsPage() {
   function handleFormChange(field: string, value: any) {
     setForm(f => ({ ...f, [field]: value }));
   }
-  function handleSubmit() {
-    if (!form.name || !form.email || !form.company || !form.product || !form.leadSource || !form.stage || !form.owner || !form.status || !form.assignedEngineer) {
-      setFormError('All fields are required.');
+  async function handleSubmit() {
+    if (!form.name || !form.email || !form.company || !form.leadSource || !form.status) {
+      setFormError('Required fields: Name, Email, Company, Source, Status');
       return;
     }
-    if (editing) {
-      setLeadsState(leadsState.map(l => l.id === editing.id ? { ...editing, ...form } : l));
-    } else {
-      setLeadsState([
-        ...leadsState,
-        { ...form, id: Date.now() },
-      ]);
+
+    try {
+      const names = form.name.split(' ');
+      const firstName = names[0];
+      const lastName = names.slice(1).join(' ') || names[0]; // Fallback if single name
+
+      const payload = {
+        tenantId: 'default', // Hardcoded for now
+        firstName,
+        lastName,
+        email: form.email,
+        companyName: form.company,
+        status: form.status,
+        leadSource: form.leadSource,
+        value: Number(form.budget) || 0,
+        phone: '', // Add field to form if needed
+        assignedToUserId: form.owner,
+        // Product, Stage, AssignedEngineer not in D1 schema yet, maybe add to generic JSON or expand schema later
+      };
+
+      if (editing) {
+        // TODO: Implement update
+        // await crmApiService.updateLead(editing.id, payload);
+        // For now just update local state
+         setLeadsState(leadsState.map(l => l.id === editing.id ? { ...editing, ...form } : l));
+      } else {
+        const newLead = await crmApiService.createLead(payload);
+        // Map back to UI model
+        const mapped = {
+            id: newLead.id,
+            name: `${newLead.firstName || ''} ${newLead.lastName}`,
+            email: newLead.email,
+            company: newLead.companyName,
+            product: 'N/A', 
+            budget: newLead.value,
+            leadSource: newLead.leadSource,
+            stage: 'Prospecting',
+            owner: newLead.assignedToUserId || 'Unassigned',
+            status: newLead.status,
+            assignedEngineer: 'Unassigned',
+            createdAt: new Date().toISOString(),
+            phone: newLead.phone
+        };
+        setLeadsState([...leadsState, mapped]);
+      }
+      setModalOpen(false);
+      fetchLeads(); // Refresh from server
+    } catch (err) {
+      console.error(err);
+      setFormError('Failed to save lead');
     }
-    setModalOpen(false);
   }
   function handleAssignOwner(row: any) {
     const nextOwner = prompt('Assign to owner:', row.owner);
@@ -152,7 +234,12 @@ export default function CRMLeadsPage() {
         </Stack>
       </Modal>
 
-      {view === 'table' ? (
+      {loading ? (
+        <Stack align="center" mt="xl">
+            <Loader />
+            <Text>Loading leads...</Text>
+        </Stack>
+      ) : view === 'table' ? (
         <DataTable
           className="mantine-DataTable-root"
           columns={columns}
